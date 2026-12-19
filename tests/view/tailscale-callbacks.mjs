@@ -358,20 +358,28 @@ async function run() {
 		JSON.stringify(h5.notifications));
 
 	console.log('test: a result from a previous run is not accepted');
+	let firewallStatusCalls = 0;
 	const h6 = makeHarness({
 		setup_firewall: { success: true, changed_network: true, changed_firewall: false, job: 'running', run_id: 200 },
-		// the only answer available belongs to an earlier run and says done
-		get_firewall_status: { success: true, state: 'done', run_id: 100 }
-	}, { realTimers: true });
+		// The first answer is stale; the next answer belongs to this run.
+		get_firewall_status: function() {
+			firewallStatusCalls++;
+			return firewallStatusCalls === 1
+				? { success: true, state: 'done', run_id: 100 }
+				: { success: true, state: 'done', run_id: 200 };
+		}
+	});
 	await h6.start();
-	await h6.button('_setup_firewall')();
+	const setupPromise = h6.button('_setup_firewall')();
 	await settle();
-	const stalePass = h6.notifications.slice();
-	check('the earlier run was polled', h6.calls.some(function(c) { return c.method === 'get_firewall_status'; }),
-		JSON.stringify(h6.calls.map(function(c) { return c.method; })));
-	check('its outcome is not announced as this run\'s',
-		!stalePass.some(function(n) { return n.text.indexOf('applied') !== -1; }),
-		JSON.stringify(stalePass));
+	const firewallPoller = h6.pollers()[h6.pollers().length - 1];
+	await firewallPoller();
+	await setupPromise;
+	check('the stale result is ignored and another status request is made',
+		firewallStatusCalls === 2, String(firewallStatusCalls));
+	check('the matching run result is eventually accepted',
+		h6.notifications.some(function(n) { return n.text.indexOf('applied') !== -1; }),
+		JSON.stringify(h6.notifications));
 
 	console.log('test: an empty reply does not leak its format placeholder');
 	const h7 = makeHarness({ setup_firewall: null });
