@@ -119,8 +119,17 @@ function makeHarness(responses, opts) {
 	const formStub = new Proxy({
         Map: function() {
         const map = makeSection();
-        map.section = function() { return makeSection(); };
+        const sections = [];
+        map.section = function() {
+                const section = makeSection();
+                sections.push(section);
+                return section;
+        };
         map.render = function() {
+                sections.forEach(function(section) {
+                        if (typeof section.render === 'function')
+                                section.render('_status');
+                });
                 const node = E('div', {}, []);
                 node.querySelector = function() { return null; };
                 return Promise.resolve(node);
