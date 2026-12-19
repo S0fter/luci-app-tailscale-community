@@ -69,6 +69,8 @@ function makeHarness(responses, opts) {
 	const calls = [];
 	const buttons = {};
 	const options = {};
+	const optionTabs = {};
+	const tabs = [];
 	const elements = {};
 	const modals = [];
 	let pollFns = [];
@@ -80,6 +82,7 @@ function makeHarness(responses, opts) {
 			name: name || null,
 			title: null,
 			taboption: function(t, type, optName) {
+				if (optName) optionTabs[optName] = t;
 				return makeOption(optName);
 			},
 			value: function() { return self; },
@@ -102,17 +105,29 @@ function makeHarness(responses, opts) {
 	function makeSection() {
 		const s = makeOption();
 		s.section = function() { return s; };
+		s.tab = function(name) { tabs.push(name); };
 		// like Map.save(): parsing the form puts the submitted values into the uci model, then the callback runs
 		s.save = function(cb) {
 			Object.assign(uciValues, opts.submitted);
 			return Promise.resolve(typeof cb === 'function' ? cb() : undefined);
 		};
 		s.parse = function() { return Promise.resolve(); };
-		s.render = function() { return E('div', {}, []); };
+		s.render = function() { return Promise.resolve(E('div', {}, [])); };
 		return s;
 	}
 
-	const formStub = new Proxy({ Map: function() { return makeSection(); } }, {
+	const formStub = new Proxy({
+        Map: function() {
+        const map = makeSection();
+        map.section = function() { return makeSection(); };
+        map.render = function() {
+                const node = E('div', {}, []);
+                node.querySelector = function() { return null; };
+                return Promise.resolve(node);
+        };
+        return map;
+}
+}, {
 		get: function(target, prop) {
 			if (prop in target) return target[prop];
 			return function() { return makeOption(); };
@@ -204,13 +219,21 @@ function makeHarness(responses, opts) {
 		start: async function() {
 			await L.resolveDefault(obj.load(), []);
 			await settle();
-			await obj.render([ {}, { accept_routes: false }, { routes: [] } ]);
+			const groups = (responses.get_groups && typeof responses.get_groups === 'object' && !(responses.get_groups instanceof Error))
+				? responses.get_groups : { groups: [], supported: false };
+			await obj.render([ {}, { accept_routes: false }, { routes: [] }, groups ]);
 		},
 		button: function(name) {
 			return buttons[name];
 		},
 		option: function(name) {
 			return options[name];
+		},
+		optionTab: function(name) {
+			return optionTabs[name];
+		},
+		tabs: function() {
+			return tabs.slice();
 		},
 		setElement: function(id, node) {
 			elements[id] = node;
@@ -238,11 +261,32 @@ async function press(node) {
 
 async function run() {
 	console.log('test: the view loads and the firewall callback is attached');
-	const h0 = makeHarness({});
+	const h0 = makeHarness({ get_groups: { groups: ['root', 'tsdns'], supported: true } });
 	await h0.start();
 	check('the firewall callback exists', typeof h0.button('_setup_firewall') === 'function');
 	check('the logout callback exists', typeof h0.button('_logout') === 'function');
 	check('the logs callback exists', typeof h0.button('_refresh_logs') === 'function');
+	check('the primary group option exists', !!h0.option('group'));
+	check('the group list is requested',
+		h0.calls.some(function(c) { return c.method === 'get_groups'; }),
+		JSON.stringify(h0.calls.map(function(c) { return c.method; })));
+	check('the advanced settings tab exists', h0.tabs().indexOf('advanced') !== -1, JSON.stringify(h0.tabs()));
+	check('expert options live on the advanced tab',
+		['disable_fw_config', 'enable_relay', 'relay_server_port', 'group'].every(function(name) {
+			return h0.optionTab(name) === 'advanced';
+		}),
+		JSON.stringify(['disable_fw_config', 'enable_relay', 'relay_server_port', 'group'].map(function(name) {
+			return name + ':' + h0.optionTab(name);
+		})));
+	check('exit node stays on the general tab', h0.optionTab('exit_node') === 'general', h0.optionTab('exit_node'));
+
+	console.log('test: the primary group option is hidden without init script support');
+	const hUnsupported = makeHarness({ get_groups: { groups: ['root'], supported: false } });
+	await hUnsupported.start();
+	check('the primary group option is hidden', !hUnsupported.option('group'));
+	check('the group list is still requested',
+		hUnsupported.calls.some(function(c) { return c.method === 'get_groups'; }),
+		JSON.stringify(hUnsupported.calls.map(function(c) { return c.method; })));
 
 	console.log('test: { error } from setup_firewall is shown as an error');
 	const h1 = makeHarness({ setup_firewall: { error: 'Exception in setup_firewall: boom' } });

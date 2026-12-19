@@ -8,6 +8,7 @@
 					"get_diagnostics",
 					"get_settings",
 					"get_subroutes",
+					"get_groups",
 					"get_logs",
 					"get_firewall_status"
 				]

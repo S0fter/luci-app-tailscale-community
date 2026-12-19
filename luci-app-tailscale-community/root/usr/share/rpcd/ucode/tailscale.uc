@@ -80,6 +80,8 @@ methods.get_status = {
 				if (status_data?.Peer) {
 					for (let p in status_data.Peer) {
 						let peer = status_data.Peer[p];
+						// Hide peers owned by a shared-to user, matching 'tailscale status'.
+						if (peer?.ShareeNode) continue;
 						peer_map[peer.ID] = {
 							ip: join('<br>', peer?.TailscaleIPs || []),
 							hostname: split(peer?.DNSName || '', '.')[0] || peer?.HostName || '',
@@ -105,18 +107,42 @@ methods.get_status = {
 // Keep diagnostics in a separate RPC method so the existing get_status
 // signature and its frequent poller remain completely unchanged.
 methods.get_diagnostics = {
-	call: function() {
-		if (access('/usr/sbin/tailscale') != true && access('/usr/bin/tailscale') != true)
-			return { status_details: null, error: 'Tailscale is not installed' };
+        call: function() {
+                if (access('/usr/sbin/tailscale') != true && access('/usr/bin/tailscale') != true)
+                        return { status_details: null, error: 'Tailscale is not installed' };
 
-		return {
-			status_details: {
-				ip: get_diagnostic_command('tailscale ip'),
-				interface: get_diagnostic_command('ip addr show tailscale0'),
-				netcheck: get_diagnostic_command('tailscale netcheck'),
-				dns: get_diagnostic_command('tailscale dns status')
-			}
-		};
+                return {
+                        status_details: {
+                                ip: get_diagnostic_command('tailscale ip'),
+                                interface: get_diagnostic_command('ip addr show tailscale0'),
+                                netcheck: get_diagnostic_command('tailscale netcheck'),
+                                dns: get_diagnostic_command('tailscale dns status')
+                        }
+                };
+        }
+};
+
+methods.get_groups = {
+        call: function() {
+                let groups = [];
+                let supported = false;
+                try {
+                        let init = readfile('/etc/init.d/tailscale');
+                        if (init != null
+                                && index(init, 'config_get group') != -1
+                                && index(init, 'procd_set_param group') != -1)
+                                supported = true;
+                } catch (e) { /* ignore */ }
+                try {
+                        let raw = readfile('/etc/group');
+                        if (raw != null) {
+                                for (let line in split(raw, '\n')) {
+                                        let name = split(line, ':')[0];
+                                        if (name != '') push(groups, name);
+                                }
+                        }
+                } catch (e) { /* ignore */ }
+                return { groups: groups, supported: supported };
 	}
 };
 
