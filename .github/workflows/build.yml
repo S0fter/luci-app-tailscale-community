@@ -117,13 +117,23 @@ jobs:
       - name: Checkout package repository
         uses: actions/checkout@v4
 
+      - name: Generate GitHub App installation token
+        if: matrix.format == 'ipk' && github.event_name != 'pull_request'
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: S0fter
+          repositories: openwrt-packages
+
       - name: Checkout central OPKG feed repository
         if: matrix.format == 'ipk' && github.event_name != 'pull_request'
         uses: actions/checkout@v4
         with:
           repository: S0fter/openwrt-packages
           ref: main
-          token: ${{ secrets.FEED_PUSH_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
           path: feedrepo
 
       - name: Install dependencies
