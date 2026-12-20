@@ -424,7 +424,37 @@ jobs:
         run: |
           set -eu
           mkdir -p "${GITHUB_WORKSPACE}/feedrepo/packages"
-          cp output_ipk/*.ipk "${GITHUB_WORKSPACE}/feedrepo/packages/"
+
+          read_control() {
+            local_ipk="$1"
+            tar -xOzf "$local_ipk" ./control.tar.gz 2>/dev/null | tar -xzOf - ./control 2>/dev/null || tar -xOzf "$local_ipk" control.tar.gz | tar -xzOf - control
+          }
+
+          for new_ipk in output_ipk/*.ipk; do
+            [ -f "$new_ipk" ] || continue
+            new_control=$(read_control "$new_ipk")
+            new_package=$(printf '%s\n' "$new_control" | awk -F': *' '$1 == "Package" { print $2; exit }')
+            new_arch=$(printf '%s\n' "$new_control" | awk -F': *' '$1 == "Architecture" { print $2; exit }')
+
+            if [ -z "$new_package" ] || [ -z "$new_arch" ]; then
+              echo "::error::Missing Package or Architecture metadata in $new_ipk"
+              exit 1
+            fi
+
+            for old_ipk in "${GITHUB_WORKSPACE}"/feedrepo/packages/*.ipk; do
+              [ -f "$old_ipk" ] || continue
+              old_control=$(read_control "$old_ipk")
+              old_package=$(printf '%s\n' "$old_control" | awk -F': *' '$1 == "Package" { print $2; exit }')
+              old_arch=$(printf '%s\n' "$old_control" | awk -F': *' '$1 == "Architecture" { print $2; exit }')
+
+              if [ "$old_package" = "$new_package" ] && [ "$old_arch" = "$new_arch" ]; then
+                rm -f "$old_ipk"
+              fi
+            done
+
+            cp "$new_ipk" "${GITHUB_WORKSPACE}/feedrepo/packages/"
+          done
+
           git -C "${GITHUB_WORKSPACE}/feedrepo" config user.name "github-actions[bot]"
           git -C "${GITHUB_WORKSPACE}/feedrepo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C "${GITHUB_WORKSPACE}/feedrepo" add packages/
