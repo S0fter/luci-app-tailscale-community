@@ -281,15 +281,15 @@ jobs:
 
             SHORT_SHA=$(git -C "$src_dir" rev-parse --short HEAD)
             BUILD_DATE=$(date -u +%Y%m%d)
-            NEW_VER="${UPSTREAM_VER}.${BUILD_DATE}.${SHORT_SHA}"
+            NEW_VER="${UPSTREAM_VER}.${BUILD_DATE}"
 
             # Keep tagged release builds at release 1; increment ordinary builds by run number.
             if [ "${{ github.ref_type }}" = "tag" ]; then
               NEW_REL="1"
-              echo "Build triggered by Tag ${{ github.ref_name }}: Version=$NEW_VER, Release=$NEW_REL"
+              echo "Build triggered by Tag ${{ github.ref_name }}: Version=$NEW_VER, Release=$NEW_REL, Commit=$SHORT_SHA"
             else
               NEW_REL="${{ github.run_number }}"
-              echo "Build triggered by Commit: Version=$NEW_VER, Release=$NEW_REL"
+              echo "Build triggered by Commit: Version=$NEW_VER, Release=$NEW_REL, Commit=$SHORT_SHA"
             fi
 
             # 动态注入版本号
