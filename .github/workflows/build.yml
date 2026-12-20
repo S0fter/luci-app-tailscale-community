@@ -117,6 +117,15 @@ jobs:
       - name: Checkout package repository
         uses: actions/checkout@v4
 
+      - name: Checkout central OPKG feed repository
+        if: matrix.format == 'ipk' && github.event_name != 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          repository: S0fter/openwrt-packages
+          ref: main
+          token: ${{ secrets.FEED_PUSH_TOKEN }}
+          path: feedrepo
+
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -431,6 +440,30 @@ jobs:
           [ -f "${TARGET_DIR}/packages.adb" ] || { echo "::error::packages.adb generation failed"; exit 1; }
           ls -l "${TARGET_DIR}/"
           echo "path=upload" >> $GITHUB_OUTPUT
+
+      - name: Publish IPK packages to central feed repository
+        if: matrix.format == 'ipk' && github.event_name != 'pull_request'
+        working-directory: ${{ env.SDK_DIR }}
+        run: |
+          set -eu
+          mkdir -p "${GITHUB_WORKSPACE}/feedrepo/packages"
+          cp output_ipk/*.ipk "${GITHUB_WORKSPACE}/feedrepo/packages/"
+          git -C "${GITHUB_WORKSPACE}/feedrepo" config user.name "github-actions[bot]"
+          git -C "${GITHUB_WORKSPACE}/feedrepo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "${GITHUB_WORKSPACE}/feedrepo" add packages/
+          if git -C "${GITHUB_WORKSPACE}/feedrepo" diff --cached --quiet; then
+            echo "No new IPK files to publish."
+            exit 0
+          fi
+          git -C "${GITHUB_WORKSPACE}/feedrepo" commit -m "Publish OpenWrt IPK packages"
+          for attempt in 1 2 3; do
+            if git -C "${GITHUB_WORKSPACE}/feedrepo" push origin HEAD:main; then
+              exit 0
+            fi
+            git -C "${GITHUB_WORKSPACE}/feedrepo" pull --rebase origin main
+          done
+          echo "::error::Could not push IPK packages to the central feed repository."
+          exit 1
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
