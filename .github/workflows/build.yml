@@ -252,24 +252,35 @@ jobs:
           else
             echo "No static PKG_VERSION found. Applying dynamic versioning."
 
-            NEW_VER=""
-            NEW_REL=""
+            # Base version on the latest upstream release, then append this fork's build suffix.
+            UPSTREAM_TAG=$(curl -fsSL --retry 3 --retry-delay 2 \
+              https://api.github.com/repos/Tokisaki-Galaxy/luci-app-tailscale-community/releases/latest |
+              jq -r '.tag_name // empty')
+            UPSTREAM_VER=${UPSTREAM_TAG#v}
 
+            if [ -z "$UPSTREAM_VER" ]; then
+              echo "::error::Could not determine the latest upstream release version"
+              exit 1
+            fi
+
+            case "$UPSTREAM_VER" in
+              *[!0-9.]*)
+                echo "::error::Unexpected upstream version: $UPSTREAM_VER"
+                exit 1
+                ;;
+            esac
+
+            SHORT_SHA=$(git -C "$src_dir" rev-parse --short HEAD)
+            BUILD_DATE=$(date -u +%Y%m%d)
+            NEW_VER="${UPSTREAM_VER}.${BUILD_DATE}.${SHORT_SHA}"
+
+            # Keep tagged release builds at release 1; increment ordinary builds by run number.
             if [ "${{ github.ref_type }}" = "tag" ]; then
-              # === 场景 A: Release Tag ===
-              NEW_VER=$(echo "${{ github.ref_name }}" | sed 's/^v//')
               NEW_REL="1"
-              echo "Build triggered by Tag: Using Version=$NEW_VER, Release=$NEW_REL"
+              echo "Build triggered by Tag ${{ github.ref_name }}: Version=$NEW_VER, Release=$NEW_REL"
             else
-              # === 场景 B: 普通 Commit (调试构建) ===
-              # Version = 日期 (YYYY.MM.DD)~git短哈希
-              # 注意: apk 版本号中 '-' 仅允许作为 -r 发布分隔符，git 哈希用 '~' 连接
-              SHORT_SHA=$(git -C "$src_dir" rev-parse --short HEAD)
-              NEW_VER="$(date +"%Y.%m.%d")~$SHORT_SHA"
-
-              # Release = BuildNumber
               NEW_REL="${{ github.run_number }}"
-              echo "Build triggered by Commit: Using Version=$NEW_VER, Release=$NEW_REL"
+              echo "Build triggered by Commit: Version=$NEW_VER, Release=$NEW_REL"
             fi
 
             # 动态注入版本号
